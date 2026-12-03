@@ -5,6 +5,8 @@
 > derived from one BIP-39 mnemonic with `nsec-tree`. It is an application to clone and run, not a
 > library to install from npm.
 
+Needs: A modern browser (installable PWA). Nostr relays and a Nostr key. No money; a static app with no server of its own.
+
 Supports connect, get_public_key, sign_event, ping, switch_relays, nip44_encrypt, nip44_decrypt and
 nip04_decrypt (decrypt only). `nip04_encrypt` and `logout` are deliberately unsupported. Apps connect
 through a `bunker://` link made in Lite or a `nostrconnect://` link pasted into it.

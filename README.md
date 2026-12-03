@@ -5,6 +5,8 @@ other Nostr apps over a relay, so your `nsec` never touches the apps you use. It
 cross-platform PWA — install it to the home screen on iOS, Android, or desktop — and a lighter
 sibling of [My Signet](https://mysignet.app).
 
+**Needs:** A modern browser (installable PWA). Nostr relays and a Nostr key. No money; a static app with no server of its own.
+
 ## What it does
 
 - **NIP-46 remote signer.** Apps connect via a `bunker://` link you create, or by pasting a
