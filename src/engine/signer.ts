@@ -6,6 +6,8 @@ import { identityFromNsec, deriveChildFromNsec } from './nsec.js'
 import {
   parseNostrConnectURI,
   parseNIP46Request,
+  recoverNIP46RequestId,
+  INVALID_NIP46_REQUEST,
   buildNIP46Response,
   nip44Encrypt,
   nip44EncryptSync,
@@ -240,6 +242,24 @@ export class Signer {
     return { clientPubkey: req.clientPubkey, connectResponse }
   }
 
+  /**
+   * Answer a request that decrypted but is not valid NIP-46 (for example `"params": null`) with an
+   * error carrying its id, rather than dropping it and leaving the client to time out. Only an
+   * approved client is answered, as for any valid non-connect request: an unapproved one stays
+   * silent. The request is claimed first, so a second tab does not answer it twice.
+   */
+  private async refuseInvalidRequest(
+    id: Identity, event: NostrEvent, plaintext: string, hooks: HandleRequestHooks,
+  ): Promise<NostrEvent | null> {
+    const requestId = recoverNIP46RequestId(plaintext)
+    if (requestId === null || !this.approved.get(id.pubkeyHex)!.has(event.pubkey)) return null
+    if (hooks.claim) {
+      if (!(await hooks.claim())) return null
+      if (this.byPubkey.get(id.pubkeyHex) !== id || !this.approved.get(id.pubkeyHex)?.has(event.pubkey)) return null
+    }
+    return this.wrap(id, event.pubkey, buildNIP46Response(requestId, undefined, INVALID_NIP46_REQUEST))
+  }
+
   async handleRequestEvent(event: NostrEvent, hooks: HandleRequestHooks = {}): Promise<NostrEvent | null> {
     if (!isFreshNIP46Event(event.created_at)) return null
 
@@ -256,7 +276,7 @@ export class Signer {
       return null
     }
     const req = parseNIP46Request(plaintext)
-    if (!req) return null
+    if (!req) return this.refuseInvalidRequest(id, event, plaintext, hooks)
 
     // The event kind, for a sign_event request — recorded in the activity log and shown in
     // the approval prompt. undefined for every other method.

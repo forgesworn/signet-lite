@@ -7,7 +7,7 @@ const NSEC = 'nsec1gc8hf0g9c33lu0qwj3l7dfstpwmrcskljy88zu4dnmv07sq0el8qftpamx'
 const NPUB = 'npub10vssllkca9ecvn7dk9pvklls2fjfzyy3mqt3rp683fzepsg7skusaalt7w'
 import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from 'nostr-tools/pure'
 import { bytesToHex } from 'nostr-tools/utils'
-import { nip44Encrypt, nip44Decrypt } from './nip46.js'
+import { nip44Encrypt, nip44Decrypt, INVALID_NIP46_REQUEST } from './nip46.js'
 import { encrypt as nip04Encrypt } from 'nostr-tools/nip04'
 
 const M = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
@@ -654,5 +654,57 @@ describe('Signer.addIdentity duplicate names (audit M2)', () => {
     const s = signerFromMnemonic(M, ['magazine'])
     expect(() => s.addIdentity('Magazine')).not.toThrow()
     expect(s.listIdentities()).toHaveLength(2)
+  })
+})
+
+describe('Signer: a request that is not valid NIP-46', () => {
+  // A go-nostr client marshals a nil params slice as null (zsp v2.2.0 sends exactly this for
+  // get_public_key). An approved client must get a refusal for that id, not silence.
+  const GO_NOSTR_GET_PUBLIC_KEY = '{"id":"go-1","method":"get_public_key","params":null}'
+  async function rawReq(clientSk: Uint8Array, identityPubHex: string, plaintext: string) {
+    const content = await nip44Encrypt(bytesToHex(clientSk), identityPubHex, plaintext)
+    return finalizeEvent({ kind: 24133, created_at: Math.floor(Date.now() / 1000), tags: [['p', identityPubHex]], content }, clientSk)
+  }
+  async function paired() {
+    const s = signerFromMnemonic(M, ['magazine'], approveAll)
+    const mag = deriveIdentity(M, 'magazine')
+    const clientSk = generateSecretKey()
+    await s.pair(`nostrconnect://${getPublicKey(clientSk)}?relay=wss%3A%2F%2Fr&secret=x`, 'magazine')
+    return { s, mag, clientSk }
+  }
+
+  it('answers an approved client\'s "params": null with an error carrying the request id', async () => {
+    const { s, mag, clientSk } = await paired()
+    const resp = await s.handleRequestEvent(await rawReq(clientSk, mag.pubkeyHex, GO_NOSTR_GET_PUBLIC_KEY))
+    expect(resp).not.toBeNull()
+    expect(verifyEvent(resp!)).toBe(true)
+    expect(resp!.pubkey).toBe(mag.pubkeyHex)
+    const parsed = JSON.parse(await nip44Decrypt(bytesToHex(clientSk), mag.pubkeyHex, resp!.content))
+    expect(parsed).toEqual({ id: 'go-1', error: INVALID_NIP46_REQUEST })
+  })
+
+  it('stays silent to a client that never paired, as for any request it sends', async () => {
+    const s = signerFromMnemonic(M, ['magazine'], approveAll)
+    const mag = deriveIdentity(M, 'magazine')
+    expect(await s.handleRequestEvent(await rawReq(generateSecretKey(), mag.pubkeyHex, GO_NOSTR_GET_PUBLIC_KEY))).toBeNull()
+  })
+
+  it('stays silent when there is no usable id to answer', async () => {
+    const { s, mag, clientSk } = await paired()
+    for (const plaintext of ['{"method":"get_public_key","params":null}', '{"id":7,"method":"ping","params":[]}', 'not json']) {
+      expect(await s.handleRequestEvent(await rawReq(clientSk, mag.pubkeyHex, plaintext))).toBeNull()
+    }
+  })
+
+  it('claims the request before answering, so a request another tab claimed is not answered twice', async () => {
+    const { s, mag, clientSk } = await paired()
+    let claims = 0
+    const lost = await s.handleRequestEvent(await rawReq(clientSk, mag.pubkeyHex, GO_NOSTR_GET_PUBLIC_KEY),
+      { claim: async () => { claims++; return false } })
+    expect(lost).toBeNull()
+    expect(claims).toBe(1)
+    const won = await s.handleRequestEvent(await rawReq(clientSk, mag.pubkeyHex, GO_NOSTR_GET_PUBLIC_KEY),
+      { claim: async () => true })
+    expect(won).not.toBeNull()
   })
 })
