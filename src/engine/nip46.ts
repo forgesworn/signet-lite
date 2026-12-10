@@ -142,6 +142,30 @@ export function parseNIP46Request(content: string): NIP46Request | null {
 }
 
 /**
+ * The one reason given when a request decrypts and carries a usable id but is not a valid NIP-46
+ * request (for example `"params": null`, which go-nostr clients send for a nil slice). Fixed text:
+ * nothing from the request is echoed back.
+ */
+export const INVALID_NIP46_REQUEST = 'invalid request: NIP-46 requires an id, a method and a params array of strings'
+
+/**
+ * Recover the id of a request that {@link parseNIP46Request} refused, so the refusal can be sent
+ * to that id instead of leaving the client to time out. Null when the content is oversized, not a
+ * JSON object, or has no string id within the same bound the parser applies.
+ */
+export function recoverNIP46RequestId(content: string): string | null {
+  if (typeof content !== 'string' || content.length > MAX_NIP46_CONTENT) return null
+  try {
+    const parsed: unknown = JSON.parse(content)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    const id = (parsed as Record<string, unknown>).id
+    return typeof id === 'string' && id.length <= MAX_NIP46_ID_LEN ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Build a NIP-46 response.
  *
  * `result` may be `null` (e.g. switch_relays per My Signet's response shape) --
