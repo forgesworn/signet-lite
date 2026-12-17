@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** Camera QR scanner. Streams the back camera into a <video>, decodes each frame with jsQR, and
- *  fires onResult with the first decoded payload that `accept` validates (non-null). Integration
- *  glue — the camera + canvas + jsQR loop is not unit-tested; the `accept` validator and the
- *  no-camera/permission error paths are. */
+import type { Camera } from '@forgesworn/qr/camera'
+
+/** Return only the first payload accepted by the pairing validator. */
 export function QrScanner({ accept, onResult, onCancel }: {
   accept: (text: string) => string | null
   onResult: (value: string) => void
@@ -17,59 +16,28 @@ export function QrScanner({ accept, onResult, onCancel }: {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    let stream: MediaStream | null = null
-    let raf = 0
+    let camera: Camera | undefined
     let cancelled = false
-
-    async function start() {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setError("This device's camera isn't available here — paste the link instead.")
-        return
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-      } catch {
-        setError('Camera access was blocked. Allow the camera in your browser, or paste the link instead.')
-        return
-      }
-      // Lazy-load the QR decoder only when the camera actually opens, so it stays out of the main bundle.
-      let jsQR: (typeof import('jsqr'))['default']
-      try {
-        jsQR = (await import('jsqr')).default
-      } catch {
-        stream.getTracks().forEach(t => t.stop())
-        setError("Couldn't load the QR scanner — paste the link instead.")
-        return
-      }
-      if (cancelled) { stream.getTracks().forEach(t => t.stop()); return }
-      const video = videoRef.current
-      if (!video) return
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })
-      video.srcObject = stream
-      await video.play().catch(() => { /* autoplay race — the scan loop tolerates a not-yet-ready frame */ })
-      const tick = () => {
-        if (cancelled) return
-        if (ctx && video.readyState >= video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-          canvas.width = video.videoWidth
-          canvas.height = video.videoHeight
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-          const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-          const code = jsQR(img.data, img.width, img.height)
-          if (code) {
-            const value = acceptRef.current(code.data)
-            if (value) { onResultRef.current(value); return } // stop the loop on a usable code
-          }
-        }
-        raf = requestAnimationFrame(tick)
-      }
-      raf = requestAnimationFrame(tick)
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError("This device's camera isn't available here — paste the link instead.")
+      return
     }
-    void start()
+    const failed = () => {
+      if (!cancelled) setError('Camera access was blocked. Allow the camera in your browser, or paste the link instead.')
+    }
+    void import('@forgesworn/qr/camera').then(({ start }) => {
+      if (cancelled || !videoRef.current) return
+      camera = start(videoRef.current, text => {
+        const value = acceptRef.current(text)
+        if (value) {
+          camera?.stop()
+          onResultRef.current(value)
+        }
+      }, { onError: failed })
+    }).catch(failed)
     return () => {
       cancelled = true
-      cancelAnimationFrame(raf)
-      stream?.getTracks().forEach(t => t.stop())
+      camera?.stop()
     }
   }, [])
 
