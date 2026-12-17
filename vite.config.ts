@@ -30,7 +30,7 @@ export default defineConfig({
       // Icons live under icons/ and are already precached via the web manifest; ignore them in the
       // glob so they aren't listed twice in the precache manifest. apple-touch-icon.png sits at the
       // root (not in icons/), so it's still picked up by the glob.
-      injectManifest: { globPatterns: ['**/*.{js,css,html,ico,png,svg}'], globIgnores: ['icons/**'] },
+      injectManifest: { globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm}'], globIgnores: ['icons/**'] },
       devOptions: { enabled: false },
     }),
   ],

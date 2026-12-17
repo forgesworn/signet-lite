@@ -40,7 +40,12 @@ describe('Content-Security-Policy connect-src and worker-src', () => {
     expect(c.split(/\s+/)).not.toContain('ws:')
   })
   it('allows the service worker script via worker-src', () => {
-    expect(directive('worker-src')).toContain("'self'")
+    for (const policy of [directive, headerDirective]) {
+      expect(policy('worker-src')).toContain("'self'")
+      expect(policy('worker-src')).toContain("blob:")
+      expect(policy('script-src')).toContain("'wasm-unsafe-eval'")
+      expect(policy('script-src')).not.toContain("'unsafe-eval'")
+    }
   })
 })
 
